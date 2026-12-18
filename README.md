@@ -3,38 +3,34 @@ A training stack for GPUs that aren't NVIDIA, built on Vulkan compute.
 
 <!-- TODO: screenshot or GIF of examples/mnist.py racing the CPU, above the fold. -->
 
-**Result:** a 315.4M-parameter transformer trains on an integrated laptop GPU, in 7.31 GiB, with no CUDA and no ROCm
-<!-- This one is a single run recorded in prose at bench/RESULTS.md section 40. Unlike the
-     MNIST row it has no committed artefact and no script that reproduces it, which is the
-     standard this repo sets for itself in .gitignore: "A published number needs an artefact
-     in the repo". Either commit a bench/frontier.json sweep or keep the hedge. -->
+[**Preliminary study: CPU memory copies and Vulkan training latency**](bench/interference/).
+Across six launches on one Radeon 780M, the median paired increase in p95
+step time was 72% versus idle. The report includes raw data and reproduction instructions.
+
 **Stack:** Vulkan compute · SPIR-V · GLSL · cooperative matrix · Python · ctypes · numpy
 **Run it:** `python -m examples.mnist --synthetic`
 
 ## The problem
 
-CUDA is the only mature training stack. Everything else is inference-only or vendor-locked.
-Vulkan's cooperative matrix extension exposes matrix-multiply hardware on AMD, Intel, NVIDIA,
-Qualcomm and ARM, across operating systems, and it was already being used for inference by
-llama.cpp and ncnn. Nothing ran a **backward pass** on it. This does.
+vkgrad uses Vulkan compute for training, including the backward pass.
+It uses cooperative matrices on supported devices and provides a scalar fallback.
 
 ## Results
 
-Measured on an AMD Radeon 780M (RDNA3 iGPU, 12 CU) under Windows, where ROCm does not officially
-reach. Raw numbers in [bench/RESULTS.md](bench/RESULTS.md), the write-up is [RESEARCH.md](RESEARCH.md).
+Measured on an AMD Radeon 780M (RDNA3 iGPU, 12 CU) under Windows. Raw numbers in [bench/RESULTS.md](bench/RESULTS.md), the write-up is [RESEARCH.md](RESEARCH.md).
 
 | | |
 |---|---|
 | MNIST, full training run | **97.6%** test accuracy (5 runs: 97.51 to 97.71) in 1.6 s of wall time |
-| against the CPU sharing the same die and DRAM | **5.3x** faster (5 runs: 4.90 to 5.65) |
-| largest model trained | **315.4M** parameters in 7.31 of 11.8 GiB (one unreproduced run, see below) |
+| MNIST, best CPU step divided by best GPU step | **5.3x** median ([5 runs](bench/mnist-repro.json), 4.90 to 5.65) |
+| largest model trained | **315.4M** parameters in 7.31 of 11.8 GiB (single unreproduced run, section 40 of bench/RESULTS.md) |
 | sustained throughput, 12-minute run | **21,382 tokens/s** |
 
 At a Chinchilla-optimal 20 tokens per parameter, that sustained rate puts a 10.8M-parameter model
 at **2.8 hours**. An earlier figure of 2.6 hours was extrapolated from best-of-four step times and
 runs about 7% optimistic; every time-to-train number in section 40 of `bench/RESULTS.md` should be
-read as roughly 7% longer. Nothing here is inference: full forward, backward and AdamW, with every
-gradient verified against numpy.
+read as roughly 7% longer. The training step includes a forward pass, backpropagation and AdamW.
+[Autograd tests](test_autograd.py) check selected gradients.
 
 ## The design decision that was actually hard
 
